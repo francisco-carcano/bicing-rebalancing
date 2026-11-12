@@ -51,8 +51,3 @@ def test_flows_ignore_gaps_and_flag_censoring_from_the_previous_slot():
     f = mo.flows(m)
     assert f["start_empty"][0, 1] and f["start_empty"][0, 2] and not f["start_empty"][0, 3]
     assert np.isnan(f["out_all"][0, 3])                       # 20-minute gap
-
-
-def test_holiday_like_flags_weekdays_near_weekend_level():
-    pickups = pd.Series([1000, 1050, 980, 400, 1020], index=pd.date_range("2026-03-02", periods=5).date)
-    assert mo.holiday_like(pickups, weekend_level=350) == [pickups.index[3]]

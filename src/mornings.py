@@ -23,10 +23,7 @@ TRUCK_JUMP = 8
 TRAIN_MONTHS = ["2026_01_Gener", "2026_02_Febrer", "2026_03_Marc", "2026_04_Abril", "2026_05_Maig",
                 "2026_06_Juny", "2026_07_Juliol", "2026_09_Setembre"]
 TEST_MONTHS = ["2026_10_Octubre"]
-# Weekday public holidays in Barcelona, Jan-Oct 2026 (Generalitat calendar plus the city's two
-# local days, 25 May and 24 Sep). Cross-checked: the data flags every one as a low-demand morning.
-PUBLIC_HOLIDAYS = pd.to_datetime(["2026-01-01", "2026-01-06", "2026-04-03", "2026-04-06", "2026-05-01",
-                                  "2026-05-25", "2026-06-24", "2026-09-11", "2026-09-24", "2026-10-12"]).date
+CALENDAR_PATH = ROOT / "results" / "day_calendar.csv"  # built by src/day_calendar.py
 FEED_GAP_SHARE = 0.10  # mornings with under 10% of the usual pickups: the data feed stalled
 
 
@@ -111,23 +108,21 @@ def daily_pickups(m: Mornings, f: dict[str, np.ndarray], first_hour: int = 7, la
     return pd.Series(per_slot, index=m.time[window]).groupby(m.time[window].date).sum()
 
 
-def excluded_days(pickups: pd.Series) -> tuple[list, list]:
-    """Public holidays, and weekdays where the feed stalled (almost no recorded pickups)."""
-    holidays = sorted(d for d in pickups.index if d in set(PUBLIC_HOLIDAYS))
-    stalled = sorted(pickups.index[pickups < FEED_GAP_SHARE * pickups.median()])
-    return holidays, stalled
+def read_calendar() -> pd.DataFrame:
+    cal = pd.read_csv(CALENDAR_PATH, parse_dates=["date"])
+    cal["date"] = cal["date"].dt.date
+    return cal
 
 
 def load_clean(months: list[str], first_hour: int = 6, last_hour: int = 11) -> tuple[Mornings, dict]:
-    """Weekday mornings without public holidays or stalled-feed days, and their flows."""
+    """Workday mornings (no weekends, public holidays or stalled-feed days), per the day calendar."""
+    cal = read_calendar()
     m = load(months, first_hour, last_hour)
-    holidays, stalled = excluded_days(daily_pickups(m, flows(m)))
-    drop = set(holidays) | set(stalled)
-    m = m.select(~np.isin(np.asarray(m.time.date), list(drop)))
-    return m, {"holidays": holidays, "stalled": stalled, "days": len(np.unique(m.time.date))}
-
-
-def holiday_like(pickups: pd.Series, weekend_level: float) -> list:
-    """Weekdays whose morning pickups sit closer to a typical weekend than to a typical weekday."""
-    threshold = (pickups.median() + weekend_level) / 2
-    return sorted(pickups.index[pickups < threshold])
+    dates = np.asarray(m.time.date)
+    keep_dates = set(cal.loc[cal["role"].isin(["train", "test", "august"]), "date"])
+    m = m.select(np.isin(dates, list(keep_dates)))
+    seen = set(dates)
+    info = {"holidays": sorted(d for d in cal.loc[cal["day_type"] == "public_holiday", "date"] if d in seen),
+            "stalled": sorted(d for d in cal.loc[cal["feed_stalled"], "date"] if d in seen),
+            "days": len(np.unique(m.time.date))}
+    return m, info
