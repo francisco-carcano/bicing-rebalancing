@@ -34,3 +34,25 @@ def test_transitions_need_clean_steps_on_both_sides():
     state[1, 1:] = True    # switches on at slot 1: too close to the start
     stations, slots = ws.transitions(state, time, k=3)
     assert stations.tolist() == [0] and slots.tolist() == [5]
+
+
+def test_give_up_model_follows_the_published_walking_sensitivity():
+    assert ws.give_up_share(np.array([0.0]))[0] == 0
+    assert ws.lost_trip_value() == pytest.approx(357.3, abs=0.5)
+    assert ws.give_up_share(np.array([ws.lost_trip_value()]))[0] == pytest.approx(0.5)
+
+
+def test_cost_per_rider_empty_mixes_walking_and_lost_trips():
+    d = np.array([0.0, 300.0])
+    cost = ws.cost_per_rider_empty(d)
+    p = 1 - np.exp(-ws.WALK_BETA * 300)
+    assert cost[0] == 0
+    assert cost[1] == pytest.approx(p * ws.lost_trip_value() + (1 - p) * 300)
+
+
+def test_shrink_replaces_thin_station_hours_with_the_network_average():
+    values = pd.DataFrame({7: [100.0, 10.0]})
+    counts = pd.DataFrame({7: [30, 2]})
+    shrunk = ws._shrink(values, counts)
+    assert shrunk.loc[0, 7] == 100.0
+    assert shrunk.loc[1, 7] == pytest.approx((100 * 30 + 10 * 2) / 32)
