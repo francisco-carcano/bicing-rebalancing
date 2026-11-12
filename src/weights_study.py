@@ -197,13 +197,14 @@ def station_weights(r: dict, beta: float = WALK_BETA) -> pd.DataFrame:
     per_rider_full, n_full = _by_station_hour(r["d_full"], r["full"] & in_peak, m.time)
     rate_out = r["rate_out"].fillna(r["rate_out"].median())
     rate_in = r["rate_in"].fillna(r["rate_in"].median())
-    cost_empty = rate_out * _shrink(per_rider_empty, n_empty)
-    cost_full = rate_in * _shrink(per_rider_full, n_full)
+    rider_empty, rider_full = _shrink(per_rider_empty, n_empty), _shrink(per_rider_full, n_full)
+    cost_empty, cost_full = rate_out * rider_empty, rate_in * rider_full
     frames = []
     for h in PEAK_HOURS:
         frames.append(pd.DataFrame({
             "station_id": m.station_id, "hour": h,
             "riders_out_per_slot": rate_out[h].to_numpy(), "riders_in_per_slot": rate_in[h].to_numpy(),
+            "cost_per_rider_empty_m": rider_empty[h].to_numpy(), "cost_per_rider_full_m": rider_full[h].to_numpy(),
             "cost_empty_m": cost_empty[h].to_numpy(), "cost_full_m": cost_full[h].to_numpy(),
             "slots_empty": n_empty[h].to_numpy(), "slots_full": n_full[h].to_numpy()}))
     return pd.concat(frames, ignore_index=True)
