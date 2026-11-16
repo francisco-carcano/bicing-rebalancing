@@ -26,7 +26,7 @@ import demand as dm
 import mornings as mo
 
 RESULTS_DIR = mo.ROOT / "results"
-TABLES_PATH = mo.PROCESSED_DIR / "station_cost_tables.npz"
+REASONS = ("no_bike_at_all", "wanted_ebike_only_mechanical", "no_free_dock")
 
 
 @dataclass
@@ -45,12 +45,14 @@ def feasible_pairs(capacity: int) -> tuple[np.ndarray, np.ndarray]:
 
 
 def simulate(x_m: np.ndarray, x_e: np.ndarray, capacity: float, flows: dict[str, np.ndarray],
-             c_empty: np.ndarray, c_full: np.ndarray, switch: str = "mech_to_ebike") -> tuple[np.ndarray, np.ndarray]:
+             c_empty: np.ndarray, c_full: np.ndarray, switch: str = "mech_to_ebike",
+             reasons: dict | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Cost and unserved riders for each starting pair (rows) on each day (columns).
 
     flows: name -> (days, steps); c_empty / c_full: (steps,) cost per affected rider.
     capacity: a number, or one per starting pair.
     switch: 'none', 'mech_to_ebike' (default) or 'both' ways.
+    reasons: if a dict is given, it is filled with unserved riders split by REASONS.
     """
     s_m = np.repeat(x_m[:, None].astype(np.float64), flows["out_mechanical"].shape[0], axis=1)
     s_e = np.repeat(x_e[:, None].astype(np.float64), flows["out_mechanical"].shape[0], axis=1)
@@ -75,6 +77,10 @@ def simulate(x_m: np.ndarray, x_e: np.ndarray, capacity: float, flows: dict[str,
         no_bike, no_dock = left_m + left_e, back - docked
         cost += c_empty[t] * no_bike + c_full[t] * no_dock
         unserved += no_bike + no_dock
+        if reasons is not None:
+            only_mechanical = np.where(s_m > 0, left_e, 0.0)   # wanted an e-bike, only mechanical ones left
+            for name, value in zip(REASONS, (no_bike - only_mechanical, only_mechanical, no_dock)):
+                reasons[name] = reasons.get(name, 0) + value
     return cost, unserved
 
 
@@ -218,6 +224,7 @@ def evaluate(sc: dm.Scenarios, capacity: np.ndarray, c_empty: np.ndarray, c_full
     start_m / start_e: (stations, days) aligned with sc.days; NaN starts are skipped. If the real
     stock exceeds the usable capacity (a dock fixed overnight), that day uses the real stock as cap."""
     cost = unserved = 0.0
+    by_reason = dict.fromkeys(REASONS, 0.0)
     counted = np.zeros(len(sc.days), dtype=bool)
     for i in range(len(sc.station_id)):
         days = np.flatnonzero(~np.isnan(start_m[i]) & ~np.isnan(start_e[i]))
@@ -225,12 +232,17 @@ def evaluate(sc: dm.Scenarios, capacity: np.ndarray, c_empty: np.ndarray, c_full
             continue
         x_m, x_e = start_m[i, days], start_e[i, days]
         flows = {k: v[i, days] for k, v in sc.flows.items()}
-        c, u = simulate(x_m, x_e, np.maximum(capacity[i], x_m + x_e), flows, c_empty[i], c_full[i])
+        reasons = {}
+        c, u = simulate(x_m, x_e, np.maximum(capacity[i], x_m + x_e), flows, c_empty[i], c_full[i], reasons=reasons)
         cost += np.trace(c)          # row k = start of day k, column k = demand of day k
         unserved += np.trace(u)
+        for name in REASONS:
+            by_reason[name] += np.trace(reasons[name])
         counted[days] = True
     n = counted.sum()
-    return {"km_per_morning": cost / n / 1000, "unserved_per_morning": unserved / n, "days": int(n)}
+    return {"km_per_morning": cost / n / 1000, "unserved_per_morning": unserved / n, "days": int(n),
+            "unserved_by_reason": {k: v / n for k, v in by_reason.items()},
+            "demand_per_morning": {k: float(v[:, counted].sum() / n) for k, v in sc.flows.items()}}
 
 
 def fleet_curve(tables, b_m: float, b_e: float) -> pd.DataFrame:
@@ -303,7 +315,17 @@ def report(r: dict) -> str:
              f"| Model targets | {model['km_per_morning']:,.1f} km | {model['unserved_per_morning']:,.0f} | {model['days']} |",
              f"| Change | {model['km_per_morning'] / real['km_per_morning'] - 1:+.0%} | "
              f"{model['unserved_per_morning'] / real['unserved_per_morning'] - 1:+.0%} | |", "",
-             "## Fleet size curve", "",
+             "### Riders without service, by reason (per morning)", "",
+             "| Reason | Real stock | Model targets |", "| --- | --- | --- |"]
+    labels = {"no_bike_at_all": "Station had no bike at all",
+              "wanted_ebike_only_mechanical": "Wanted an e-bike, only mechanical bikes left",
+              "no_free_dock": "No free dock to return the bike"}
+    for key, label in labels.items():
+        lines.append(f"| {label} | {real['unserved_by_reason'][key]:,.0f} | {model['unserved_by_reason'][key]:,.0f} |")
+    demand = real["demand_per_morning"]
+    lines += ["", f"October demand per morning, 7-10h: {demand['out_ebike']:,.0f} e-bike and "
+              f"{demand['out_mechanical']:,.0f} mechanical pickups, {demand['in_ebike'] + demand['in_mechanical']:,.0f} returns.", "",
+              "## Fleet size curve", "",
              "| Fleet vs today | Mechanical | E-bikes | Cost per morning | Value of one more mechanical | Value of one more e-bike |",
              "| --- | --- | --- | --- | --- | --- |"]
     for row in r["curve"].itertuples():
