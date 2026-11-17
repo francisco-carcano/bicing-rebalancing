@@ -46,13 +46,14 @@ def feasible_pairs(capacity: int) -> tuple[np.ndarray, np.ndarray]:
 
 def simulate(x_m: np.ndarray, x_e: np.ndarray, capacity: float, flows: dict[str, np.ndarray],
              c_empty: np.ndarray, c_full: np.ndarray, switch: str = "mech_to_ebike",
-             reasons: dict | None = None) -> tuple[np.ndarray, np.ndarray]:
+             reasons: dict | None = None, final: dict | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Cost and unserved riders for each starting pair (rows) on each day (columns).
 
     flows: name -> (days, steps); c_empty / c_full: (steps,) cost per affected rider.
     capacity: a number, or one per starting pair.
     switch: 'none', 'mech_to_ebike' (default) or 'both' ways.
     reasons: if a dict is given, it is filled with unserved riders split by REASONS.
+    final: if a dict is given, it receives the stock left at the end ('mechanical', 'ebike').
     """
     s_m = np.repeat(x_m[:, None].astype(np.float64), flows["out_mechanical"].shape[0], axis=1)
     s_e = np.repeat(x_e[:, None].astype(np.float64), flows["out_mechanical"].shape[0], axis=1)
@@ -81,6 +82,8 @@ def simulate(x_m: np.ndarray, x_e: np.ndarray, capacity: float, flows: dict[str,
             only_mechanical = np.where(s_m > 0, left_e, 0.0)   # wanted an e-bike, only mechanical ones left
             for name, value in zip(REASONS, (no_bike - only_mechanical, only_mechanical, no_dock)):
                 reasons[name] = reasons.get(name, 0) + value
+    if final is not None:
+        final["mechanical"], final["ebike"] = s_m, s_e
     return cost, unserved
 
 

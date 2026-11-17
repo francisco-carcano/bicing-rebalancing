@@ -51,14 +51,15 @@ def censored_steps(m: mo.Mornings, f: dict[str, np.ndarray]) -> dict[str, np.nda
             "in_ebike": no_dock | np.isnan(f["in_ebike"])}
 
 
-def build(m: mo.Mornings) -> Scenarios:
+def build(m: mo.Mornings, start_hour: int = PEAK_START_HOUR, end_hour: int = PEAK_END_HOUR) -> Scenarios:
+    """Scenarios for the steps starting between start_hour and end_hour (default: the 7-10h peak)."""
     f = mo.flows(m)
     censored = censored_steps(m, f)
-    # steps end at 7:05 ... 10:00: the step ending at 7:05 starts at 7:00
-    end = m.time - pd.Timedelta(minutes=mo.SLOT_MINUTES)
-    in_peak = (end.hour >= PEAK_START_HOUR) & (end.hour < PEAK_END_HOUR)
+    # a step is labelled by its start: the step ending at 7:05 starts at 7:00
+    begin = m.time - pd.Timedelta(minutes=mo.SLOT_MINUTES)
+    in_peak = (begin.hour >= start_hour) & (begin.hour < end_hour)
     dates = np.asarray(m.time.date)[in_peak]
-    clock = (end.hour * 60 + end.minute)[in_peak]
+    clock = (begin.hour * 60 + begin.minute)[in_peak]
     days, steps = sorted(set(dates)), np.sort(np.unique(clock))
     day_pos = {d: k for k, d in enumerate(days)}
     di = np.array([day_pos[d] for d in dates])
