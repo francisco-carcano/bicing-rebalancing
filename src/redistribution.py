@@ -109,7 +109,8 @@ def _align(values: np.ndarray, from_ids: np.ndarray, to_ids: np.ndarray) -> np.n
     return pd.Series(values, index=from_ids).reindex(to_ids).to_numpy(float)
 
 
-def run() -> dict:
+def setup() -> dict:
+    """Everything the October nights need: training tables and flows, test scenarios and stock."""
     weights = pd.read_csv(tl.RESULTS_DIR / "station_weights.csv")
     stations = pd.read_csv(mo.PROCESSED_DIR / "stations.csv", index_col="station_id")
 
@@ -123,43 +124,66 @@ def run() -> dict:
     test, _ = mo.load_clean(mo.TEST_MONTHS, first_hour=LOAD_HOUR)
     ids = test.station_id
     sc_early, sc_late = dm.build(test, LOAD_HOUR, 7), dm.build(test, 7, 10)
-    days = [d for d in sc_late.days if d in sc_early.days]
-    early_pos, late_pos = [sc_early.days.index(d) for d in days], [sc_late.days.index(d) for d in days]
-    sc_late = dm.Scenarios(ids, days, sc_late.hour, {n: f[:, late_pos] for n, f in sc_late.flows.items()}, {})
-    test_capacity = tl.usable_capacity(test)
-    tc_empty, tc_full = tl.rider_costs(ids, sc_late.hour, weights)
-    dist = ws.distance_matrix(stations.loc[ids, "lat"].to_numpy(), stations.loc[ids, "lon"].to_numpy())
-
     load_days, load_m, load_e = tl.stock_at(test, LOAD_HOUR, 0)
     peak_days, peak_m, peak_e = tl.stock_at(test, 7, 0)
-    starts = {name: {k: np.full((len(ids), len(days)), np.nan) for k in TYPES}
-              for name in ("real", "no_moves", "plan")}
-    nights = []
-    for n, d in enumerate(days):
-        if d not in load_days or d not in peak_days:
-            continue
-        stock = {"mechanical": load_m[:, load_days.index(d)], "ebike": load_e[:, load_days.index(d)]}
-        fleet = {k: float(np.nansum(stock[k])) for k in TYPES}
-        target_train = load_targets(tables, capacity, fleet, net)
-        target = {k: np.nan_to_num(_align(v, sc_peak.station_id, ids)) for k, v in target_train.items()}
-        clean = {k: np.nan_to_num(stock[k]) for k in TYPES}
-        moves = plan_moves(clean, target, dist, ids)
-        after = apply_moves(clean, moves, ids)
-        for k in TYPES:
-            starts["real"][k][:, n] = peak_m[:, peak_days.index(d)] if k == "mechanical" else peak_e[:, peak_days.index(d)]
-        for name, start in (("no_moves", stock), ("plan", after)):
-            at_7 = forward(start, test_capacity, sc_early, early_pos[n])
+    days = [d for d in sc_late.days if d in sc_early.days and d in load_days and d in peak_days]
+    late_pos = [sc_late.days.index(d) for d in days]
+    sc_late = dm.Scenarios(ids, days, sc_late.hour, {n: f[:, late_pos] for n, f in sc_late.flows.items()}, {})
+    train_pos = {s: n for n, s in enumerate(sc_peak.station_id)}
+    return {
+        "ids": ids, "days": days, "train_ids": sc_peak.station_id, "tables": tables, "capacity": capacity, "net": net,
+        "tables_test": [tables[train_pos[s]] if s in train_pos else None for s in ids],
+        "net_test": {k: np.nan_to_num(_align(v, sc_peak.station_id, ids)) for k, v in net.items()},
+        "sc_early": sc_early, "early_pos": [sc_early.days.index(d) for d in days], "sc_late": sc_late,
+        "test_capacity": tl.usable_capacity(test),
+        "rider_costs": tl.rider_costs(ids, sc_late.hour, weights),
+        "dist": ws.distance_matrix(stations.loc[ids, "lat"].to_numpy(), stations.loc[ids, "lon"].to_numpy()),
+        "load": {d: {"mechanical": load_m[:, load_days.index(d)], "ebike": load_e[:, load_days.index(d)]} for d in days},
+        "peak": {d: {"mechanical": peak_m[:, peak_days.index(d)], "ebike": peak_e[:, peak_days.index(d)]} for d in days},
+    }
+
+
+def night_plan(ctx: dict, day) -> tuple[dict, pd.DataFrame]:
+    """Stock at loading time (NaN as 0) and the block 2 moves for one night."""
+    stock = ctx["load"][day]
+    fleet = {k: float(np.nansum(stock[k])) for k in TYPES}
+    target_train = load_targets(ctx["tables"], ctx["capacity"], fleet, ctx["net"])
+    target = {k: np.nan_to_num(_align(v, ctx["train_ids"], ctx["ids"])) for k, v in target_train.items()}
+    clean = {k: np.nan_to_num(stock[k]) for k in TYPES}
+    return clean, plan_moves(clean, target, ctx["dist"], ctx["ids"])
+
+
+def service(ctx: dict, starts_at_load: dict) -> dict:
+    """Simulate each night from its stock at loading time to 7:00, then score 7:00-10:00.
+    starts_at_load: day -> {type: stock}; days missing from it are skipped."""
+    starts = {k: np.full((len(ctx["ids"]), len(ctx["days"])), np.nan) for k in TYPES}
+    for n, d in enumerate(ctx["days"]):
+        if d in starts_at_load:
+            at_7 = forward(starts_at_load[d], ctx["test_capacity"], ctx["sc_early"], ctx["early_pos"][n])
             for k in TYPES:
-                starts[name][k][:, n] = at_7[k]
+                starts[k][:, n] = at_7[k]
+    return tl.evaluate(ctx["sc_late"], ctx["test_capacity"], *ctx["rider_costs"], starts["mechanical"], starts["ebike"])
+
+
+def real_service(ctx: dict) -> dict:
+    starts = {k: np.stack([ctx["peak"][d][k] for d in ctx["days"]], axis=1) for k in TYPES}
+    return tl.evaluate(ctx["sc_late"], ctx["test_capacity"], *ctx["rider_costs"], starts["mechanical"], starts["ebike"])
+
+
+def run() -> dict:
+    ctx = setup()
+    nights, no_moves, full_plan = [], {}, {}
+    for d in ctx["days"]:
+        clean, moves = night_plan(ctx, d)
+        no_moves[d], full_plan[d] = ctx["load"][d], apply_moves(clean, moves, ctx["ids"])
         nights.append({"day": d, "bikes_moved": moves["bikes"].sum(),
                        "mechanical_moved": moves.loc[moves["type"] == "mechanical", "bikes"].sum(),
                        "ebike_moved": moves.loc[moves["type"] == "ebike", "bikes"].sum(),
                        "bike_km": (moves["bikes"] * moves["metres"]).sum() / 1000,
                        "origin_stations": moves["origin"].nunique(), "destination_stations": moves["destination"].nunique(),
                        "integer": bool(np.allclose(moves["bikes"], np.round(moves["bikes"])))})
-    service = {name: tl.evaluate(sc_late, test_capacity, tc_empty, tc_full, s["mechanical"], s["ebike"])
-               for name, s in starts.items()}
-    return {"nights": pd.DataFrame(nights), "service": service}
+    return {"nights": pd.DataFrame(nights),
+            "service": {"real": real_service(ctx), "no_moves": service(ctx, no_moves), "plan": service(ctx, full_plan)}}
 
 
 def report(r: dict) -> str:
