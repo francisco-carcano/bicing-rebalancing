@@ -109,29 +109,30 @@ def _align(values: np.ndarray, from_ids: np.ndarray, to_ids: np.ndarray) -> np.n
     return pd.Series(values, index=from_ids).reindex(to_ids).to_numpy(float)
 
 
-def setup() -> dict:
-    """Everything the October nights need: training tables and flows, test scenarios and stock."""
+def setup(load_hour: int = LOAD_HOUR) -> dict:
+    """Everything the October nights need: training tables and flows, test scenarios and stock.
+    load_hour: when the vans start (5 = the two hours before 7:00; 0 = the whole night)."""
     weights = pd.read_csv(tl.RESULTS_DIR / "station_weights.csv")
     stations = pd.read_csv(mo.PROCESSED_DIR / "stations.csv", index_col="station_id")
 
-    train, _ = mo.load_clean(mo.TRAIN_MONTHS, first_hour=LOAD_HOUR)
+    train, _ = mo.load_clean(mo.TRAIN_MONTHS, first_hour=load_hour)
     sc_peak = dm.build(train)
     capacity = tl.usable_capacity(train)
     c_empty, c_full = tl.rider_costs(sc_peak.station_id, sc_peak.hour, weights)
     tables = tl.cost_tables(sc_peak, capacity, c_empty, c_full)
-    net = expected_net(dm.build(train, LOAD_HOUR, 7))
+    net = expected_net(dm.build(train, load_hour, 7))
 
-    test, _ = mo.load_clean(mo.TEST_MONTHS, first_hour=LOAD_HOUR)
+    test, _ = mo.load_clean(mo.TEST_MONTHS, first_hour=load_hour)
     ids = test.station_id
-    sc_early, sc_late = dm.build(test, LOAD_HOUR, 7), dm.build(test, 7, 10)
-    load_days, load_m, load_e = tl.stock_at(test, LOAD_HOUR, 0)
+    sc_early, sc_late = dm.build(test, load_hour, 7), dm.build(test, 7, 10)
+    load_days, load_m, load_e = tl.stock_at(test, load_hour, 0)
     peak_days, peak_m, peak_e = tl.stock_at(test, 7, 0)
     days = [d for d in sc_late.days if d in sc_early.days and d in load_days and d in peak_days]
     late_pos = [sc_late.days.index(d) for d in days]
     sc_late = dm.Scenarios(ids, days, sc_late.hour, {n: f[:, late_pos] for n, f in sc_late.flows.items()}, {})
     train_pos = {s: n for n, s in enumerate(sc_peak.station_id)}
     return {
-        "ids": ids, "days": days, "train_ids": sc_peak.station_id, "tables": tables, "capacity": capacity, "net": net,
+        "load_hour": load_hour, "ids": ids, "days": days, "train_ids": sc_peak.station_id, "tables": tables, "capacity": capacity, "net": net,
         "tables_test": [tables[train_pos[s]] if s in train_pos else None for s in ids],
         "net_test": {k: np.nan_to_num(_align(v, sc_peak.station_id, ids)) for k, v in net.items()},
         "sc_early": sc_early, "early_pos": [sc_early.days.index(d) for d in days], "sc_late": sc_late,
