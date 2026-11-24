@@ -228,6 +228,7 @@ def evaluate(sc: dm.Scenarios, capacity: np.ndarray, c_empty: np.ndarray, c_full
     stock exceeds the usable capacity (a dock fixed overnight), that day uses the real stock as cap."""
     cost = unserved = 0.0
     by_reason = dict.fromkeys(REASONS, 0.0)
+    by_station = np.zeros(len(sc.station_id))
     counted = np.zeros(len(sc.days), dtype=bool)
     for i in range(len(sc.station_id)):
         days = np.flatnonzero(~np.isnan(start_m[i]) & ~np.isnan(start_e[i]))
@@ -239,11 +240,13 @@ def evaluate(sc: dm.Scenarios, capacity: np.ndarray, c_empty: np.ndarray, c_full
         c, u = simulate(x_m, x_e, np.maximum(capacity[i], x_m + x_e), flows, c_empty[i], c_full[i], reasons=reasons)
         cost += np.trace(c)          # row k = start of day k, column k = demand of day k
         unserved += np.trace(u)
+        by_station[i] = np.trace(u)
         for name in REASONS:
             by_reason[name] += np.trace(reasons[name])
         counted[days] = True
     n = counted.sum()
     return {"km_per_morning": cost / n / 1000, "unserved_per_morning": unserved / n, "days": int(n),
+            "unserved_by_station": by_station / n,
             "unserved_by_reason": {k: v / n for k, v in by_reason.items()},
             "demand_per_morning": {k: float(v[:, counted].sum() / n) for k, v in sc.flows.items()}}
 
@@ -287,11 +290,11 @@ def run() -> dict:
     target = pd.DataFrame(test_plan["x"], index=sc.station_id, columns=["m", "e"]).reindex(sc_test.station_id)
     target_m = np.minimum(target["m"].to_numpy(float), test_capacity)
     target_e = np.minimum(target["e"].to_numpy(float), test_capacity - target_m)
-    n_days = len(sc_test.days)
+    in_use = np.where(np.isnan(real_m) | np.isnan(real_e), np.nan, 1.0)   # same stations in both cases
     validation = {
         "real_7am_stock": evaluate(sc_test, test_capacity, tc_empty, tc_full, real_m, real_e),
         "model_targets": evaluate(sc_test, test_capacity, tc_empty, tc_full,
-                                  np.repeat(target_m[:, None], n_days, 1), np.repeat(target_e[:, None], n_days, 1)),
+                                  target_m[:, None] * in_use, target_e[:, None] * in_use),
     }
     return {"sc": sc, "capacity": capacity, "tables": tables, "fleet": (b_m, b_e), "plan": plan,
             "convex_share": axis_convexity(tables), "curve": fleet_curve(tables, b_m, b_e),

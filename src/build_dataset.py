@@ -29,7 +29,7 @@ STATUS_COLS = {"station_id": "int32", "num_bikes_available_types.mechanical": "i
                "num_bikes_available_types.ebike": "int16", "num_docks_available": "int16",
                "status": "category", "last_updated": "int64"}
 INFO_COLS = {"station_id": "int32", "lat": "float64", "lon": "float64", "altitude": "float32",
-             "cross_street": "str", "capacity": "int16", "last_updated": "int64"}
+             "cross_street": "str", "name": "str", "capacity": "int16", "last_updated": "int64"}
 
 
 def extract(month: str, kind: str) -> Path:
@@ -73,7 +73,7 @@ def month_grid(status: pd.DataFrame, info: pd.DataFrame) -> dict[str, np.ndarray
 
 def station_table(info: pd.DataFrame) -> pd.DataFrame:
     last = info.sort_values("last_updated").groupby("station_id").last()
-    return pd.DataFrame({"lat": last["lat"], "lon": last["lon"], "altitude": last["altitude"],
+    return pd.DataFrame({"name": last["name"], "lat": last["lat"], "lon": last["lon"], "altitude": last["altitude"],
                          "district": last["cross_street"].str.extract(r"^(\d+)")[0].astype("Int64")})
 
 

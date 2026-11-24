@@ -73,9 +73,25 @@ def apply_moves(stock: dict[str, np.ndarray], moves: pd.DataFrame, station_id: n
     return after
 
 
-def expected_net(sc: dm.Scenarios) -> dict[str, np.ndarray]:
-    """Mean net change (returns minus pickups) per station and type over a scenario window."""
-    return {k: (sc.flows[f"in_{k}"] - sc.flows[f"out_{k}"]).sum(axis=2).mean(axis=1) for k in TYPES}
+def expected_net(m: mo.Mornings, start_hour: int, end_hour: int) -> dict[str, np.ndarray]:
+    """Mean net change per station and type caused by riders between two hours.
+
+    Uses the flows that happened (trucks removed), not the filled-in demand of demand.build():
+    a pickup that never took place does not change the stock."""
+    f = mo.flows(m)
+    begin = m.time - pd.Timedelta(minutes=mo.SLOT_MINUTES)
+    window = (begin.hour >= start_hour) & (begin.hour < end_hour)
+    clock = np.asarray(begin.hour * 60 + begin.minute)[window]
+    out = {}
+    for k in TYPES:
+        net = pd.DataFrame((f[f"in_{k}"] - f[f"out_{k}"])[:, window].T, index=clock)
+        out[k] = net.groupby(level=0).mean().sum().to_numpy()   # mean of each clock step, then added up
+    return out
+
+
+def complete_days(days: list, stock: np.ndarray, min_share: float = 0.5) -> list:
+    """Days whose snapshot exists: at least `min_share` of the stations report a stock."""
+    return [d for n, d in enumerate(days) if np.mean(~np.isnan(stock[:, n])) >= min_share]
 
 
 def load_targets(tables, capacity: np.ndarray, fleet_at_load: dict[str, float],
@@ -120,14 +136,15 @@ def setup(load_hour: int = LOAD_HOUR) -> dict:
     capacity = tl.usable_capacity(train)
     c_empty, c_full = tl.rider_costs(sc_peak.station_id, sc_peak.hour, weights)
     tables = tl.cost_tables(sc_peak, capacity, c_empty, c_full)
-    net = expected_net(dm.build(train, load_hour, 7))
+    net = expected_net(train, load_hour, 7)
 
     test, _ = mo.load_clean(mo.TEST_MONTHS, first_hour=load_hour)
     ids = test.station_id
     sc_early, sc_late = dm.build(test, load_hour, 7), dm.build(test, 7, 10)
     load_days, load_m, load_e = tl.stock_at(test, load_hour, 0)
     peak_days, peak_m, peak_e = tl.stock_at(test, 7, 0)
-    days = [d for d in sc_late.days if d in sc_early.days and d in load_days and d in peak_days]
+    usable = set(complete_days(load_days, load_m)) & set(complete_days(peak_days, peak_m))
+    days = [d for d in sc_late.days if d in sc_early.days and d in usable]
     late_pos = [sc_late.days.index(d) for d in days]
     sc_late = dm.Scenarios(ids, days, sc_late.hour, {n: f[:, late_pos] for n, f in sc_late.flows.items()}, {})
     train_pos = {s: n for n, s in enumerate(sc_peak.station_id)}
@@ -150,8 +167,16 @@ def night_plan(ctx: dict, day) -> tuple[dict, pd.DataFrame]:
     fleet = {k: float(np.nansum(stock[k])) for k in TYPES}
     target_train = load_targets(ctx["tables"], ctx["capacity"], fleet, ctx["net"])
     target = {k: np.nan_to_num(_align(v, ctx["train_ids"], ctx["ids"])) for k, v in target_train.items()}
+    closed = np.isnan(stock["mechanical"]) | np.isnan(stock["ebike"])   # out of service: nothing to move there
     clean = {k: np.nan_to_num(stock[k]) for k in TYPES}
+    for k in TYPES:
+        target[k][closed] = clean[k][closed] = 0
     return clean, plan_moves(clean, target, ctx["dist"], ctx["ids"])
+
+
+def in_use(ctx: dict, day) -> np.ndarray:
+    """Stations open both when the vans start and at 7:00, so every scenario scores the same ones."""
+    return ~np.isnan(sum(ctx[moment][day][k] for moment in ("load", "peak") for k in TYPES))
 
 
 def service(ctx: dict, starts_at_load: dict) -> dict:
@@ -160,14 +185,16 @@ def service(ctx: dict, starts_at_load: dict) -> dict:
     starts = {k: np.full((len(ctx["ids"]), len(ctx["days"])), np.nan) for k in TYPES}
     for n, d in enumerate(ctx["days"]):
         if d in starts_at_load:
-            at_7 = forward(starts_at_load[d], ctx["test_capacity"], ctx["sc_early"], ctx["early_pos"][n])
+            start = {k: np.where(in_use(ctx, d), starts_at_load[d][k], np.nan) for k in TYPES}
+            at_7 = forward(start, ctx["test_capacity"], ctx["sc_early"], ctx["early_pos"][n])
             for k in TYPES:
                 starts[k][:, n] = at_7[k]
     return tl.evaluate(ctx["sc_late"], ctx["test_capacity"], *ctx["rider_costs"], starts["mechanical"], starts["ebike"])
 
 
 def real_service(ctx: dict) -> dict:
-    starts = {k: np.stack([ctx["peak"][d][k] for d in ctx["days"]], axis=1) for k in TYPES}
+    starts = {k: np.stack([np.where(in_use(ctx, d), ctx["peak"][d][k], np.nan) for d in ctx["days"]], axis=1)
+              for k in TYPES}
     return tl.evaluate(ctx["sc_late"], ctx["test_capacity"], *ctx["rider_costs"], starts["mechanical"], starts["ebike"])
 
 

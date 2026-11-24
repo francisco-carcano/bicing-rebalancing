@@ -4,9 +4,9 @@ October workdays with data at 5:00 and 7:00: 17. Distances are straight lines be
 
 ## Moves needed per night (average)
 
-- Bikes to move: 2,099 (1,247 mechanical, 852 e-bikes).
-- Bike-km: 3,738 km, 1,780 m per bike on average.
-- Stations giving bikes: 318; receiving: 369.
+- Bikes to move: 2,033 (1,227 mechanical, 806 e-bikes).
+- Bike-km: 3,481 km, 1,713 m per bike on average.
+- Stations giving bikes: 320; receiving: 352.
 - LP solutions that came out integer without asking: 100% of nights.
 
 ## Service from 7:00 to 10:00
@@ -15,8 +15,8 @@ Riders' flows from 5:00 to 7:00 are simulated with each October day's demand.
 
 | Stations at 7:00 | Cost per morning | Riders without service | No bike at all | Wanted e-bike, only mechanical | No free dock |
 | --- | --- | --- | --- | --- | --- |
-| Real (Bicing, incl. its own trucks) | 1,206 km | 4,636 | 2,031 | 2,351 | 254 |
-| No moves after 5:00 | 1,217 km | 4,680 | 2,067 | 2,357 | 256 |
-| Our plan, fully executed | 1,069 km | 4,215 | 497 | 3,604 | 115 |
+| Real (Bicing, incl. its own trucks) | 1,206 km | 4,634 | 2,030 | 2,350 | 254 |
+| No moves after 5:00 | 1,217 km | 4,679 | 2,066 | 2,356 | 256 |
+| Our plan, fully executed | 1,044 km | 4,119 | 518 | 3,482 | 118 |
 
-Change of our plan vs real: -11% cost.
+Change of our plan vs real: -13% cost.

@@ -32,3 +32,17 @@ def test_plan_and_apply_moves_reach_the_target():
     after = rd.apply_moves(stock, moves, ids)
     assert np.allclose(after["mechanical"], target["mechanical"]) and np.allclose(after["ebike"], target["ebike"])
     assert set(moves["type"]) == {"mechanical", "ebike"}
+
+
+def test_expected_net_uses_flows_that_happened_not_filled_demand():
+    import pandas as pd
+    import mornings as mo
+    time = pd.DatetimeIndex(pd.date_range("2026-03-02 05:00", periods=4, freq="5min", tz=mo.TZ))
+    ebikes = np.array([[2.0, 0.0, 0.0, 1.0]], np.float32)      # 2 taken, then empty, then 1 returned
+    m = mo.Mornings(np.array([1]), time, np.zeros_like(ebikes), ebikes, 10 - ebikes, np.full_like(ebikes, 10))
+    assert rd.expected_net(m, 5, 7)["ebike"][0] == -1          # the empty steps add no pickups
+
+
+def test_complete_days_drops_a_night_without_a_snapshot():
+    stock = np.array([[3.0, np.nan], [1.0, np.nan]])
+    assert rd.complete_days(["a", "b"], stock) == ["a"]

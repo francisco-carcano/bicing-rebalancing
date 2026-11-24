@@ -16,7 +16,7 @@ Same fleet as the Bicing had in October (2675 mechanical, 1985 e-bikes at 6:45),
 | Start at 7:00 | Cost per morning | Riders without a bike or dock | Mornings |
 | --- | --- | --- | --- |
 | Real stock (what the Bicing did) | 1,206.0 km | 4,636 | 17 |
-| Model targets | 991.7 km | 4,009 | 17 |
+| Model targets | 983.1 km | 3,981 | 17 |
 | Change | -18% | -14% | |
 
 ### Riders without service, by reason (per morning)
@@ -24,7 +24,7 @@ Same fleet as the Bicing had in October (2675 mechanical, 1985 e-bikes at 6:45),
 | Reason | Real stock | Model targets |
 | --- | --- | --- |
 | Station had no bike at all | 2,031 | 419 |
-| Wanted an e-bike, only mechanical bikes left | 2,351 | 3,503 |
+| Wanted an e-bike, only mechanical bikes left | 2,351 | 3,475 |
 | No free dock to return the bike | 254 | 87 |
 
 October demand per morning, 7-10h: 9,040 e-bike and 2,732 mechanical pickups, 7,161 returns.
