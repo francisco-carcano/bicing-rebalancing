@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bicing Night Shift</title>
+<meta name="description" content="Interactive map of overnight bike rebalancing in Barcelona: pick a shift and a number of vans and see which stations improve.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" integrity="sha384-c6Rcwz4e4CITMbu/NBmnNS8yN2sC3cUElMEMfP3vqqKFp7GOYaaBBCqmaWBjmkjb" crossorigin="anonymous">
+<style>
+  :root { color-scheme: light; --bg:#f4f3ef; --card:#fcfcfb; --ink:#0b0b0b; --ink2:#52514e; --muted:#6f6e69; --rule:#e1e0d9; --base:#c3c2b7; --s1:#2a78d6; --s2:#eb6834; --low:#b7d3f6; --high:#0d366b; --route:#eb6834; }
+  @media (prefers-color-scheme: dark) { :root { color-scheme: dark; --bg:#121211; --card:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --muted:#9a998f; --rule:#2c2c2a; --base:#4a4945; --s1:#3987e5; --s2:#d95926; --low:#184f95; --high:#cde2fb; --route:#d95926; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 ui-sans-serif,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; font-variant-numeric:tabular-nums; }
+  main { max-width:1120px; margin:0 auto; padding:32px 16px 56px; }
+  h1 { font-size:clamp(25px,4vw,36px); line-height:1.15; margin:0 0 10px; letter-spacing:-.01em; text-wrap:balance; }
+  .lede { max-width:700px; color:var(--ink2); margin:0 0 22px; }
+  a { color:var(--s1); }
+  .layout { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); }
+  @media (min-width:900px) { .layout { grid-template-columns:330px minmax(0,1fr); } }
+  .panel { background:var(--card); border:1px solid var(--rule); border-radius:10px; padding:18px; }
+  fieldset { border:0; padding:0; margin:0 0 18px; min-width:0; }
+  legend, .label { font-size:13px; font-weight:600; padding:0; margin-bottom:6px; display:flex; justify-content:space-between; width:100%; }
+  .seg { display:flex; border:1px solid var(--base); border-radius:7px; overflow:hidden; }
+  .seg label { flex:1; text-align:center; font-size:13px; padding:7px 4px; cursor:pointer; }
+  .seg label + label { border-left:1px solid var(--base); }
+  .seg input { position:absolute; opacity:0; pointer-events:none; }
+  .seg label:has(input:checked) { background:var(--ink); color:var(--card); }
+  .seg label:has(input:focus-visible) { outline:2px solid var(--s1); outline-offset:-3px; }
+  input[type=range] { width:100%; accent-color:var(--s1); height:26px; margin:0; }
+  .check { display:flex; gap:8px; align-items:flex-start; font-size:13px; color:var(--ink2); margin:0 0 16px; }
+  dl { display:grid; grid-template-columns:1fr auto; gap:7px 12px; margin:0 0 16px; padding-top:14px; border-top:1px solid var(--rule); }
+  dt { font-size:13px; color:var(--ink2); } dd { margin:0; font-weight:600; text-align:right; }
+  .mapwrap { position:relative; }
+  #map { height:min(66vh,600px); min-height:380px; border-radius:10px; border:1px solid var(--rule); background:var(--card); }
+  .key { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:12px; color:var(--ink2); margin-top:8px; }
+  .ramp { width:110px; height:9px; border-radius:3px; }
+  .leaflet-tile-pane { filter:grayscale(1) contrast(.75) brightness(1.18) opacity(.55); }
+  @media (prefers-color-scheme: dark) { .leaflet-tile-pane { filter:grayscale(1) invert(1) contrast(.8) brightness(.75) opacity(.55); } }
+  .leaflet-tooltip { background:var(--card); color:var(--ink); border-color:var(--rule); }
+  .leaflet-tooltip:before { display:none; }
+  svg text { font-size:11px; fill:var(--ink2); }
+  .notes { display:grid; gap:14px; margin-top:14px; }
+  @media (min-width:900px) { .notes { grid-template-columns:1fr 1fr; } }
+  h2 { font-size:15px; margin:0 0 6px; }
+  .notes ul { margin:0; padding-left:18px; color:var(--ink2); font-size:14px; }
+  .notes li { margin-bottom:6px; }
+  footer { font-size:13px; color:var(--muted); margin-top:22px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Where should Barcelona's bike vans go at night?</h1>
+  <p class="lede">Riders take shared bikes downhill, and stations uphill run dry in the morning peak. Choose a shift and a number of vans to see how far a route plan would close the gap, on October 2026 mornings the model was not fitted on.</p>
+  <div class="layout">
+    <div class="panel">
+      <fieldset><legend>Vans work</legend><div class="seg">
+        <label><input type="radio" name="shift" value="whole_night" checked>0:00–7:00</label>
+        <label><input type="radio" name="shift" value="two_hours">5:00–7:00</label></div></fieldset>
+      <fieldset><label class="label" for="vans"><span>Vans</span><output id="vans-out"></output></label>
+        <input type="range" id="vans" min="0" step="1"></fieldset>
+      <fieldset><legend>Colour shows</legend><div class="seg">
+        <label><input type="radio" name="view" value="level" checked>Riders left out</label>
+        <label><input type="radio" name="view" value="change">Change</label></div></fieldset>
+      <label class="check"><input type="checkbox" id="routes"><span id="routes-label"></span></label>
+      <dl aria-live="polite">
+        <dt>Morning cost vs no vans</dt><dd id="k-none"></dd>
+        <dt>Morning cost vs what Bicing did</dt><dd id="k-real"></dd>
+        <dt>Bikes moved per night</dt><dd id="k-bikes"></dd>
+        <dt>Riders left out, 7–10h</dt><dd id="k-riders"></dd>
+      </dl>
+      <div class="label"><span>Morning cost (km walked-equivalent)</span></div>
+      <svg id="curve" viewBox="0 0 294 175" width="100%" role="img" aria-label="Morning cost by number of vans for both shifts"></svg>
+      <div class="key"><span style="color:var(--s1)">●</span>0:00–7:00 <span style="color:var(--s2)">●</span>5:00–7:00 <span>┄ what Bicing did</span></div>
+    </div>
+    <div class="mapwrap"><div id="map"></div><div class="key" id="key"></div></div>
+  </div>
+  <section class="notes">
+    <div class="panel"><h2>What it shows</h2><ul id="facts"></ul></div>
+    <div class="panel"><h2>Limits</h2><ul>
+      <li>There is no public trip data. Demand is inferred from stock every five minutes and filled in where a station had run out, so levels are estimates and differences are more reliable.</li>
+      <li>Vans are set to the pace measured for Bicing's trucks, counting only moves of eight bikes or more. Their real pace may be higher.</li>
+      <li>Every scenario except "what Bicing did" starts from a simulated 7:00, so that comparison is approximate.</li>
+      <li>Routes are straight lines between stations.</li></ul></div>
+  </section>
+  <footer>Method, code and full results: <a href="https://github.com/francisco-carcano/bicing-rebalancing">github.com/francisco-carcano/bicing-rebalancing</a>. Station data: Ajuntament de Barcelona, Open Data BCN (CC BY 4.0). Independent project, not affiliated with Bicing.</footer>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO" crossorigin="anonymous"></script>
+<script>
+(async function () {
+  const $ = id => document.getElementById(id), data = await (await fetch("demo_data.json")).json();
+  const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const picked = name => document.querySelector(`input[name=${name}]:checked`).value;
+  const steps = [0, ...data.shifts.whole_night.curve.map(r => r.vans)];
+  $("vans").max = steps.length - 1;
+  $("vans").value = steps.indexOf(3);
+  const signed = (x, d) => (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(d);
+  const pct = x => signed(x * 100, 1) + "%";
+  const sum = a => a.reduce((s, v) => s + v, 0), num = x => Math.round(x).toLocaleString("en");
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const mix = (a, b, t) => "rgb(" + hex(a).map((v, i) => Math.round(v + (hex(b)[i] - v) * t)) + ")";
+  const CAP = 25, CHANGE = 4;   // colour scale limits, riders per morning
+
+  const map = L.map("map", { zoomSnap: 0.25 });
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
+  dark.addEventListener("change", () => render());
+  map.fitBounds(data.stations.map(s => [s[1], s[2]]), { padding: [6, 6] });
+  const lines = L.layerGroup().addTo(map);
+  const dots = data.stations.map(s => L.circleMarker([s[1], s[2]], { radius: 5, weight: 1, fillOpacity: 0.92 }).addTo(map).bindTooltip(""));
+  const tint = v => Math.abs(v) < 0.25 ? css("--base") : mix(css("--base"), css(v < 0 ? "--s1" : "--s2"), Math.min(Math.abs(v) / CHANGE, 1));
+
+  function drawCurve(shift, n) {
+    const lo = 1050, hi = 1250, X = v => 36 + v / 15 * 250, Y = k => 10 + (hi - k) / (hi - lo) * 130;
+    let out = [1050, 1100, 1150, 1200, 1250].map(k => `<line x1="36" x2="286" y1="${Y(k)}" y2="${Y(k)}" stroke="var(--rule)"/><text x="30" y="${Y(k) + 4}" text-anchor="end">${k.toLocaleString("en")}</text>`).join("");
+    out += [0, 5, 10, 15].map(v => `<text x="${X(v)}" y="156" text-anchor="middle">${v}</text>`).join("") + `<text x="161" y="171" text-anchor="middle">vans</text>`;
+    for (const [key, color] of [["two_hours", "--s2"], ["whole_night", "--s1"]]) {
+      const s = data.shifts[key], pts = [{ vans: 0, km_per_morning: s.km.no_moves }, ...s.curve];
+      if (key === shift) out += `<line x1="36" x2="286" y1="${Y(s.km.real)}" y2="${Y(s.km.real)}" stroke="var(--ink2)" stroke-dasharray="3 3"/>`;
+      out += `<polyline fill="none" stroke="var(${color})" stroke-width="2" points="${pts.map(p => X(p.vans) + "," + Y(p.km_per_morning)).join(" ")}"/>`;
+      if (key === shift) out += `<circle cx="${X(n)}" cy="${Y(pts.find(q => q.vans === n).km_per_morning)}" r="5" fill="var(${color})" stroke="var(--card)" stroke-width="2"/>`;
+    }
+    $("curve").innerHTML = out;
+  }
+
+  function render() {
+    const key = picked("shift"), s = data.shifts[key], n = steps[+$("vans").value], view = picked("view");
+    const none = s.unserved.no_moves, now = n ? s.unserved_by_vans[n] : none;
+    const row = n ? s.curve.find(r => r.vans === n) : { km_per_morning: s.km.no_moves, bikes_moved: 0 };
+    $("vans-out").textContent = n;
+    $("k-none").textContent = pct(row.km_per_morning / s.km.no_moves - 1);
+    $("k-real").textContent = pct(row.km_per_morning / s.km.real - 1);
+    $("k-bikes").textContent = num(row.bikes_moved);
+    $("k-riders").textContent = num(sum(now));
+    $("routes-label").textContent = `Draw the routes of one night (${s.example_day})`;
+    $("routes").disabled = !n;
+    dots.forEach((dot, i) => {
+      const diff = now[i] - none[i], [name, , , metres] = data.stations[i];
+      const fill = view === "level" ? mix(css("--low"), css("--high"), Math.min(now[i] / CAP, 1)) : tint(diff);
+      dot.setStyle({ fillColor: fill, color: css("--card") });
+      dot.setTooltipContent(`<strong>${name}</strong><br>${metres} m above sea level<br>${now[i].toFixed(1)} riders left out per morning` + (n ? `<br>${signed(diff, 1)} vs no vans` : ""));
+    });
+    lines.clearLayers();
+    if (n && $("routes").checked) s.trips[n].flat().forEach(t => {
+      const a = data.stations[t[1]], b = data.stations[t[2]];
+      L.polyline([[a[1], a[2]], [b[1], b[2]]], { color: css("--route"), weight: 1 + t[3] / 8, opacity: 0.75, interactive: false }).addTo(lines);
+    });
+    $("key").innerHTML = view === "level"
+      ? `<span>0</span><span class="ramp" style="background:linear-gradient(90deg,${css("--low")},${css("--high")})"></span><span>${CAP}+ riders left without a bike or dock per morning</span>`
+      : `<span>${CHANGE}+ fewer</span><span class="ramp" style="background:linear-gradient(90deg,${css("--s1")},${css("--base")},${css("--s2")})"></span><span>${CHANGE}+ more riders left out than with no vans</span>`;
+    drawCurve(key, n);
+  }
+
+  const w = data.shifts.whole_night, t = data.shifts.two_hours;
+  const cut = (s, km) => (100 * (1 - km / s.km.no_moves)).toFixed(1) + "%";
+  const three = s => cut(s, s.curve.find(r => r.vans === 3).km_per_morning);
+  $("facts").innerHTML = [
+    `Three vans at the measured Bicing pace, planned this way, cut the morning cost by ${three(w)} over a whole night, against ${three(t)} in the last two hours.`,
+    `From the same midnight state, what Bicing did cut it by an estimated ${cut(w, w.km.real)}. Executing the complete plan would cut it by ${cut(w, w.km.full_plan)}.`,
+    `Moving bikes cannot fix everything: most riders still left out want an e-bike, and there are not enough of them.`].map(x => `<li>${x}</li>`).join("");
+  document.querySelectorAll("input").forEach(i => i.addEventListener("input", render));
+  render();
+})();
+</script>
+</body>
+</html>
