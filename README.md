@@ -45,7 +45,7 @@ Fitted on weekday mornings from January to July and September 2026; tested on Oc
 Full results: [`target_levels.md`](results/target_levels.md), [`redistribution.md`](results/redistribution.md), [`routing.md`](results/routing.md), [`routing_whole_night.md`](results/routing_whole_night.md), [`weights_study.md`](results/weights_study.md).
 
 ## Run it
-Python 3.11+. Extracting the 7z files needs a `tar` that reads them (built into Windows and macOS; `bsdtar` from libarchive on Linux).
+Python 3.12+. Extracting the 7z files needs a `tar` that reads them (built into Windows and macOS; `bsdtar` from libarchive on Linux).
 
 ```bash
 pip install -e ".[dev]"
