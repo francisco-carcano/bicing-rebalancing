@@ -36,7 +36,7 @@ Fitted on weekday mornings from January to July and September 2026; tested on Oc
 
 ## Limitations
 - **No trip data.** Demand is inferred from stock changes every five minutes. When a station has run out, demand is unobserved and filled in from other days (37% of e-bike pickup steps), so levels are uncertain and differences between plans are more reliable.
-- **E-bike riders never take a mechanical bike** in the base case. The ideal 7:00 placement still cuts October's cost by 14–18% under the other assumptions tried, but the number of riders left out changes a lot.
+- **E-bike riders never take a mechanical bike** in the base case. I tried the other assumptions before correcting my evaluation and have not rerun them; there, the number of riders left out changed a lot.
 - **What Bicing did is observed; every other scenario starts from a simulated 7:00.** The comparison between them is approximate.
 - **Truck pace is a lower bound:** only moves of eight or more bikes in five minutes are recognisable as trucks. How many vans work at once (2–4) is also inferred.
 - **The walking sensitivity comes from Paris,** flatter than Barcelona. I took it from summaries of the paper. Halving it or raising it by half changes the empty-to-full cost ratio from 1.34 to 0.88; I have not rerun the plans with it.
